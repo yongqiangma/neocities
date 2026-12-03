@@ -1,0 +1,264 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'json'
+require 'net/http'
+require 'optparse'
+require 'pathname'
+require 'securerandom'
+require 'uri'
+
+module WorkCLI
+  DEFAULT_HOST = 'http://127.0.0.1:4567'
+
+  class Error < StandardError; end
+
+  module_function
+
+  def run(argv)
+    options = {
+      host: ENV.fetch('WORK_HOST', DEFAULT_HOST),
+      user: ENV['WORK_USER'],
+      password: ENV['WORK_PASS'],
+      api_key: ENV['WORK_API_KEY'],
+      title: nil,
+      json: false
+    }
+
+    parser = OptionParser.new do |o|
+      o.banner = 'Usage: work <list|create|publish|unpublish> [options]'
+      o.separator ''
+      o.separator 'Commands:'
+      o.separator '  list                              List works for the account'
+      o.separator '  create <slug> [--title TITLE]     Create an unpublished work'
+      o.separator '  publish <slug> <directory>        Upload a directory and publish it'
+      o.separator '  unpublish <slug>                  Hide a published work'
+      o.separator ''
+      o.separator 'Environment:'
+      o.separator '  WORK_HOST      Base URL (default: http://127.0.0.1:4567)'
+      o.separator '  WORK_USER      Account username'
+      o.separator '  WORK_PASS      Account password'
+      o.separator '  WORK_API_KEY   API key (takes precedence over username/password)'
+      o.separator ''
+      o.on('--title TITLE', 'Work title') { |v| options[:title] = v }
+      o.on('--host HOST', 'Base URL') { |v| options[:host] = v }
+      o.on('--user USER', 'Account username') { |v| options[:user] = v }
+      o.on('--password PASSWORD', 'Account password') { |v| options[:password] = v }
+      o.on('--api-key KEY', 'API key') { |v| options[:api_key] = v }
+      o.on('--json', 'Print raw JSON') { options[:json] = true }
+      o.on('-h', '--help', 'Show this help') do
+        puts o
+        exit 0
+      end
+    end
+
+    parser.parse!(argv)
+    command = argv.shift
+
+    case command
+    when 'list'
+      list(options)
+    when 'create'
+      slug = argv.shift
+      raise Error, 'create requires a slug' if slug.to_s.empty?
+      create(options, slug)
+    when 'publish'
+      slug = argv.shift
+      directory = argv.shift
+      raise Error, 'publish requires a slug and a directory' if slug.to_s.empty? || directory.to_s.empty?
+      publish(options, slug, directory)
+    when 'unpublish'
+      slug = argv.shift
+      raise Error, 'unpublish requires a slug' if slug.to_s.empty?
+      unpublish(options, slug)
+    else
+      puts parser
+      exit(command.nil? ? 0 : 1)
+    end
+  rescue Error => e
+    warn "error: #{e.message}"
+    exit 1
+  end
+
+  def require_credentials!(options)
+    return if options[:api_key].to_s != ''
+    return if options[:user].to_s != ''
+
+    raise Error, 'set WORK_USER/WORK_PASS or WORK_API_KEY (or pass --user/--password/--api-key)'
+  end
+
+  def list(options)
+    require_credentials!(options)
+    response, payload = request(:get, '/api/works', options)
+    fail_on_error(response, payload)
+
+    works = payload.fetch('works', [])
+    if options[:json]
+      puts JSON.pretty_generate(payload)
+      return
+    end
+
+    if works.empty?
+      puts 'No works yet. Create one with: work create <slug>'
+      return
+    end
+
+    works.each do |work|
+      status = work['published'] ? 'published' : 'draft'
+      url = work['url'] || '-'
+      puts format('%-24s %-9s %s', work['slug'], status, url)
+    end
+  end
+
+  def create(options, slug)
+    require_credentials!(options)
+    response, payload = request(:post, '/api/works', options,
+                                form: { slug: slug, title: options[:title] }.compact)
+    fail_on_error(response, payload)
+
+    work = payload.fetch('work')
+    if options[:json]
+      puts JSON.pretty_generate(payload)
+    else
+      puts "created work #{work['slug']} (draft)"
+      puts "publish it with: work publish #{work['slug']} <directory>"
+    end
+  end
+
+  def publish(options, slug, directory)
+    require_credentials!(options)
+    root = File.expand_path(directory)
+    raise Error, "#{directory} is not a directory" unless File.directory?(root)
+
+    files = collect_files(root)
+    raise Error, "#{directory} contains no files" if files.empty?
+
+    response, payload = request(:get, "/api/works/#{escape(slug)}", options)
+    if response.code == '404'
+      response, payload = request(:post, '/api/works', options,
+                                  form: { slug: slug, title: options[:title] }.compact)
+      fail_on_error(response, payload)
+      puts "created work #{slug} (draft)" unless options[:json]
+    else
+      fail_on_error(response, payload)
+    end
+
+    body, boundary = multipart_body({ 'username' => slug }, files)
+    response, payload = request(:post, '/api/upload', options,
+                                body: body,
+                                content_type: "multipart/form-data; boundary=#{boundary}")
+    fail_on_error(response, payload)
+    puts "uploaded #{files.length} file(s)" unless options[:json]
+
+    response, payload = request(:post, "/api/works/#{escape(slug)}/publish", options,
+                                form: options[:title] ? { title: options[:title] } : nil)
+    fail_on_error(response, payload)
+
+    if options[:json]
+      puts JSON.pretty_generate(payload)
+    else
+      puts "published #{slug}"
+      puts payload['url'] if payload['url']
+    end
+  end
+
+  def unpublish(options, slug)
+    require_credentials!(options)
+    response, payload = request(:post, "/api/works/#{escape(slug)}/unpublish", options)
+    fail_on_error(response, payload)
+
+    if options[:json]
+      puts JSON.pretty_generate(payload)
+    else
+      puts "unpublished #{slug}"
+    end
+  end
+
+  def collect_files(root)
+    base = Pathname.new(root)
+    Dir.glob(File.join(root, '**', '*'), File::FNM_DOTMATCH).sort.filter_map do |absolute|
+      next if File.directory?(absolute)
+      next if File.symlink?(absolute)
+
+      relative = Pathname.new(absolute).relative_path_from(base).to_s
+      next if relative == '.' || relative == '..'
+      next if relative == '.git' || relative.start_with?('.git/')
+      next if File.basename(relative) == '.DS_Store'
+
+      [relative, absolute]
+    end
+  end
+
+  def multipart_body(fields, files)
+    boundary = "----work#{SecureRandom.hex(16)}"
+    body = String.new(encoding: Encoding::BINARY)
+
+    fields.each do |name, value|
+      body << "--#{boundary}\r\n"
+      body << "Content-Disposition: form-data; name=\"#{quote(name)}\"\r\n\r\n"
+      body << value.to_s
+      body << "\r\n"
+    end
+
+    files.each do |relative, absolute|
+      body << "--#{boundary}\r\n"
+      body << "Content-Disposition: form-data; name=\"#{quote(relative)}\"; filename=\"#{quote(File.basename(relative))}\"\r\n"
+      body << "Content-Type: application/octet-stream\r\n\r\n"
+      body << File.binread(absolute)
+      body << "\r\n"
+    end
+
+    body << "--#{boundary}--\r\n"
+    [body, boundary]
+  end
+
+  def quote(value)
+    value.to_s.gsub('"', '%22').gsub("\r", '').gsub("\n", '')
+  end
+
+  def request(method, path, options, form: nil, body: nil, content_type: nil)
+    uri = URI.join("#{options[:host].to_s.chomp('/')}/", path.sub(%r{\A/}, ''))
+    http = Net::HTTP.new(uri.host, uri.port)
+    http.use_ssl = uri.scheme == 'https'
+    http.open_timeout = 15
+    http.read_timeout = 120
+
+    request_class = method == :get ? Net::HTTP::Get : Net::HTTP::Post
+    request = request_class.new(uri)
+
+    if options[:api_key].to_s != ''
+      request['Authorization'] = "Bearer #{options[:api_key]}"
+    elsif options[:user].to_s != ''
+      request.basic_auth(options[:user], options[:password].to_s)
+    end
+
+    if form
+      request.set_form_data(form)
+    elsif body
+      request.body = body
+      request['Content-Type'] = content_type if content_type
+    end
+
+    response = http.request(request)
+    payload = begin
+      JSON.parse(response.body.to_s)
+    rescue JSON::ParserError
+      nil
+    end
+
+    [response, payload || {}]
+  end
+
+  def fail_on_error(response, payload)
+    return if response.code.to_i.between?(200, 299)
+
+    detail = payload['message'] || payload['error_type'] || response.body.to_s[0, 300]
+    raise Error, "HTTP #{response.code}: #{detail}"
+  end
+
+  def escape(value)
+    URI.encode_www_form_component(value.to_s)
+  end
+end
+
+WorkCLI.run(ARGV) if $PROGRAM_NAME == __FILE__

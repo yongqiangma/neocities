@@ -1,0 +1,31 @@
+<div class="header-Outro with-columns">
+  <div class="row content">
+    <div class="col col-100">
+      <h1>Works</h1>
+      <p>Published works from the community.</p>
+    </div>
+  </div>
+</div>
+
+<div class="row content">
+  <div class="col col-100">
+    <% if @works.empty? %>
+      <p>No works have been published yet.</p>
+    <% else %>
+      <ul class="works-list">
+        <% @works.each do |work| %>
+          <li class="work-item">
+            <a class="work-title" href="<%= work.work_public_path %>"><%= Rack::Utils.escape_html(work_display_title(work)) %></a>
+            <div class="work-meta">
+              by <%= Rack::Utils.escape_html(work.owner&.username || 'unknown') %>
+              <% if work.published_at %>
+                &middot; <%= work.published_at.strftime('%Y-%m-%d') %>
+              <% end %>
+            </div>
+          </li>
+        <% end %>
+      </ul>
+      <%== will_paginate @works %>
+    <% end %>
+  </div>
+</div>

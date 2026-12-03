@@ -1,5 +1,6 @@
 require 'base64'
 require 'rack/mime'
+require 'time'
 
 get '/api' do
   @title = 'Developers API'
@@ -115,6 +116,7 @@ end
 post '/api/upload' do
   require_api_credentials
   files = extract_files params
+  target_site = current_site
 
   if !params[:username].blank?
     site = Site[username: params[:username]]
@@ -124,13 +126,13 @@ post '/api/upload' do
     end
 
     if site.owned_by?(current_site)
-      @_site = site
+      target_site = site
     else
       api_error 400, 'site_not_allowed', "not allowed to change this site with your current logged in site"
     end
   end
 
-  results = current_site.store_files files
+  results = target_site.store_files files
 
   if results.is_a?(Hash) && results[:error]
     api_error 400, results[:error_type], results[:message]
@@ -306,6 +308,124 @@ def api_info_for(site)
       tags: site.tags.collect {|t| t.name}
     }
   }
+end
+
+get '/api/works' do
+  require_api_credentials
+
+  owner = current_site.owner
+  works = Site.where(parent_site_id: owner.id, is_work: true)
+             .exclude(is_deleted: true)
+             .exclude(is_banned: true)
+             .order(Sequel.desc(:created_at))
+             .all
+
+  api_success works: works.collect {|work| work_json(work)}
+end
+
+post '/api/works' do
+  require_api_credentials
+
+  slug = params[:slug].to_s.strip.downcase
+  api_error 400, 'missing_slug', 'you must provide a slug' if slug.empty?
+  api_error 400, 'invalid_slug', 'slugs may only contain letters, numbers and hyphens' unless Site.valid_username?(slug)
+
+  owner = current_site.owner
+  api_error 400, 'invalid_account', 'could not resolve the owning account' if owner.nil?
+
+  if owner.account_sites_dataset.count >= Site::CHILD_SITES_MAX
+    api_error 400, 'too_many_works', "accounts are limited to #{Site::CHILD_SITES_MAX} works"
+  end
+
+  if Site[username: slug]
+    api_error 409, 'slug_taken', "the work slug #{slug} is already taken"
+  end
+
+  work = Site.new
+  work.parent_site_id = owner.id
+  work.username = slug
+  work.is_work = true
+  work.is_published = false
+
+  unless work.valid?
+    api_error 400, 'invalid_work', work.errors.first.last.first
+  end
+
+  begin
+    work.save
+  rescue Sequel::UniqueConstraintViolation
+    api_error 409, 'slug_taken', "the work slug #{slug} is already taken"
+  end
+
+  # The new-site template writes its own <title>, so apply the requested title
+  # after the initial files exist.
+  title = params[:title].to_s.strip
+  work.update(title: title[0, 200]) unless title.empty?
+
+  api_success work: work_json(work)
+end
+
+get '/api/works/:slug' do
+  require_api_credentials
+  work = find_owned_work(params[:slug])
+  api_success work: work_json(work)
+end
+
+post '/api/works/:slug/publish' do
+  require_api_credentials
+  work = find_owned_work(params[:slug])
+
+  unless work.file_exists?('index.html')
+    api_error 400, 'missing_index', 'publishing requires an index.html at the site root'
+  end
+
+  title = params[:title].to_s.strip
+  work.title = title[0, 200] unless title.empty?
+  work.is_published = true
+  work.published_at = Time.now
+  work.save_changes validate: false
+
+  api_success work: work_json(work), url: work_public_url(work)
+end
+
+post '/api/works/:slug/unpublish' do
+  require_api_credentials
+  work = find_owned_work(params[:slug])
+
+  work.is_published = false
+  work.published_at = nil
+  work.save_changes validate: false
+
+  api_success work: work_json(work)
+end
+
+def find_owned_work(slug)
+  api_error 400, 'missing_slug', 'you must provide a slug' if slug.to_s.strip.empty?
+
+  work = Site[username: slug.to_s]
+  api_error 404, 'work_not_found', "could not find work #{slug}" if work.nil? || work.is_deleted || work.is_banned
+
+  unless work.is_work && work.owned_by?(current_site)
+    api_error 403, 'work_not_allowed', 'this work does not belong to your account'
+  end
+
+  work
+end
+
+def work_json(work)
+  {
+    slug: work.username,
+    title: work_display_title(work),
+    published: work.is_published == true,
+    published_at: work.published_at&.utc&.iso8601,
+    created_at: work.created_at&.utc&.iso8601,
+    updated_at: (work.site_updated_at || work.updated_at)&.utc&.iso8601,
+    url: work.is_published == true ? work_public_url(work) : nil
+  }
+end
+
+def work_public_url(work)
+  "#{request.base_url}#{work.work_public_path}"
 end
 
 # Catch-all for missing api calls

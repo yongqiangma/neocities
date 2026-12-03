@@ -827,6 +827,12 @@ class Site < Sequel::Model
     rescue Terrapin::ExitStatusError => e
       puts "WARNING: CLAMAV FAILED #{uploaded_file[:tempfile].path} #{e.message}"
       return true
+    rescue Terrapin::CommandNotFoundError => e
+      # Local development may not have ClamAV installed. Never skip the scan
+      # in production.
+      raise if ENV['RACK_ENV'] == 'production'
+      puts "WARNING: clamdscan not available, skipping malware scan (#{e.class})"
+      return true
     end
 
     return true if output == ''
@@ -1029,6 +1035,18 @@ class Site < Sequel::Model
 
   def parent?
     parent_site_id.nil?
+  end
+
+  def work?
+    values[:is_work] == true
+  end
+
+  def published?
+    values[:is_published] != false
+  end
+
+  def work_public_path
+    "/w/#{username}/"
   end
 
   def ssl_installed?

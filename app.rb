@@ -13,6 +13,15 @@ use Rack::Session::Cookie, key:          'neocities',
 use Rack::TempfileReaper
 
 helpers do
+  def public_work_path?
+    request.path == '/works' || request.path.start_with?('/w/')
+  end
+
+  def work_display_title(work)
+    title = work.values[:title].to_s.strip
+    title.empty? ? work.username : title
+  end
+
   def site_change_file_display_class(filename)
     return 'html' if filename.match(Site::HTML_REGEX)
     return 'image' if filename.match(Site::IMAGE_REGEX)
@@ -91,6 +100,10 @@ before do
     content_type :json
   elsif request.path.match /^\/webhooks\//
     # Skips the CSRF/validation check for stripe web hooks
+  elsif public_work_path?
+    # Published works are public and must not depend on the viewer's account
+    # state (email verification, tutorial, and so on).
+    content_type :html, 'charset' => 'utf-8'
   elsif request.path.match /^\/admin/
     require_admin
     redirect '/' if request.post? && !WHITELISTED_POST_PATHS.include?(request.path_info) && !csrf_safe?
@@ -124,14 +137,14 @@ before do
 end
 
 after do
-  if @api || (!signed_in? && request.path == '/')
+  if @api || public_work_path? || (!signed_in? && request.path == '/')
     request.session_options[:skip] = true
   else
     # Set issue timestamp on session cookie if it doesn't exist yet
     session['i'] = Time.now.to_i if session && !session['i'] && session['id']
   end
 
-  unless self.class.development?
+  unless self.class.development? || public_work_path?
     response.headers['Content-Security-Policy'] = %{default-src 'self' data: blob: 'unsafe-inline'; script-src 'self' blob: 'unsafe-inline' 'unsafe-eval' https://hcaptcha.com https://*.hcaptcha.com https://js.stripe.com; style-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com; connect-src 'self' https://hcaptcha.com https://*.hcaptcha.com https://api.stripe.com; frame-src 'self' https://hcaptcha.com https://*.hcaptcha.com https://js.stripe.com}
   end
 end
