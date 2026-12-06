@@ -5,6 +5,11 @@ This branch adds a local work publishing and management platform. See
 CLI publishing, permissions, version history, and tests. The supplied environment
 is for local development only, not production deployment.
 
+Markdown articles can be rendered and published with `bin/work article`; title,
+description, tags, audience, and publication notes are supported. See
+[ARTICLE-PUBLISHING.md](ARTICLE-PUBLISHING.md) for examples and the project-local
+[neocities-publish skill](.comate/skills/neocities-publish/SKILL.md).
+
 ### NOTE: THIS IS NOT FOR NEOCITIES SUPPORT! This repo is not monitored by our support staff. Any issues filed not related to the source code itself will be removed. For support please contact: https://neocities.org/contact
 
 Due to recent high levels of AI abuse on the internet, there is currently a delay in publishing the source code for the backend and a verification process for viewing the latest version.

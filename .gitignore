@@ -32,3 +32,6 @@ public/sitemap
 vendor
 storage/
 local-demo/*.png
+.neocities.json
+.neocities-state-*
+.comate/skills/neocities-publish-workspace/

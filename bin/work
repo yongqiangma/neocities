@@ -7,6 +7,9 @@ require 'optparse'
 require 'pathname'
 require 'securerandom'
 require 'uri'
+require 'time'
+require 'fileutils'
+require 'openssl'
 
 module WorkCLI
   DEFAULT_HOST = 'http://127.0.0.1:4567'
@@ -22,16 +25,28 @@ module WorkCLI
       password: ENV['WORK_PASS'],
       api_key: ENV['WORK_API_KEY'],
       title: nil,
+      description: nil,
+      tags: nil,
+      visibility: nil,
+      note: nil,
+      slug: nil,
+      dry_run: false,
+      output: nil,
+      project_dir: Dir.pwd,
+      no_state: false,
       json: false
     }
 
     parser = OptionParser.new do |o|
-      o.banner = 'Usage: work <list|create|publish|unpublish> [options]'
+      o.banner = 'Usage: work <list|create|publish|article|render|settings|unpublish> [options]'
       o.separator ''
       o.separator 'Commands:'
       o.separator '  list                              List works for the account'
       o.separator '  create <slug> [--title TITLE]     Create an unpublished work'
       o.separator '  publish <slug> <directory>        Upload a directory and publish it'
+      o.separator '  article <file.md> [--slug SLUG]    Render, package, and publish an article'
+      o.separator '  render <file.md> --output DIR     Build an article locally (no publishing)'
+      o.separator '  settings <slug> [options]         Update work metadata without publishing'
       o.separator '  unpublish <slug>                  Hide a published work'
       o.separator ''
       o.separator 'Environment:'
@@ -41,6 +56,15 @@ module WorkCLI
       o.separator '  WORK_API_KEY   API key (takes precedence over username/password)'
       o.separator ''
       o.on('--title TITLE', 'Work title') { |v| options[:title] = v }
+      o.on('--description TEXT', 'Work description (max 500 characters)') { |v| options[:description] = v }
+      o.on('--tags TAGS', 'Comma-separated tags (max 8)') { |v| options[:tags] = v }
+      o.on('--visibility SCOPE', %w[private specified internal public], 'Audience; omitted on updates preserves the current setting') { |v| options[:visibility] = v }
+      o.on('--note TEXT', 'Publication version note (max 500 characters)') { |v| options[:note] = v }
+      o.on('--slug SLUG', 'Article name; omitted reuses its local publication record') { |v| options[:slug] = v }
+      o.on('--output DIR', 'New output directory for render') { |v| options[:output] = v }
+      o.on('--project-dir DIR', 'Directory containing .neocities.json (default cwd)') { |v| options[:project_dir] = v }
+      o.on('--no-state', 'Do not read/write local publication records') { options[:no_state] = true }
+      o.on('--dry-run', 'Validate and show a publishing plan; no network or files written') { options[:dry_run] = true }
       o.on('--host HOST', 'Base URL') { |v| options[:host] = v }
       o.on('--user USER', 'Account username') { |v| options[:user] = v }
       o.on('--password PASSWORD', 'Account password') { |v| options[:password] = v }
@@ -54,6 +78,10 @@ module WorkCLI
 
     parser.parse!(argv)
     command = argv.shift
+    options[:host] = Safety.host(options[:host])
+    if options[:dry_run] && !%w[publish article render settings].include?(command)
+      raise Error, '--dry-run is supported only for publish, article, render and settings; nothing was requested.'
+    end
 
     case command
     when 'list'
@@ -67,6 +95,14 @@ module WorkCLI
       directory = argv.shift
       raise Error, 'publish requires a slug and a directory' if slug.to_s.empty? || directory.to_s.empty?
       publish(options, slug, directory)
+    when 'article', 'render'
+      input = argv.shift
+      raise Error, "#{command} requires a Markdown file" if input.to_s.empty?
+      article(options, input, render_only: command == 'render')
+    when 'settings'
+      slug = argv.shift
+      raise Error, 'settings requires a work name' if slug.to_s.empty?
+      settings(options, slug)
     when 'unpublish'
       slug = argv.shift
       raise Error, 'unpublish requires a slug' if slug.to_s.empty?
@@ -75,8 +111,11 @@ module WorkCLI
       puts parser
       exit(command.nil? ? 0 : 1)
     end
-  rescue Error => e
+  rescue Error, OptionParser::ParseError => e
     warn "error: #{e.message}"
+    exit 1
+  rescue SystemCallError, IOError, Timeout::Error, OpenSSL::SSL::SSLError
+    warn 'error: local I/O or network request failed. Check the work state before retrying; publishing is not retried automatically.'
     exit 1
   end
 
@@ -126,40 +165,135 @@ module WorkCLI
   end
 
   def publish(options, slug, directory)
-    require_credentials!(options)
-    root = File.expand_path(directory)
-    raise Error, "#{directory} is not a directory" unless File.directory?(root)
+    root = File.realpath(directory)
+    raise Error, 'Publishing input must be a directory.' unless File.directory?(root)
+    raise Error, 'Publishing directory must contain index.html.' unless File.file?(File.join(root, 'index.html'))
+    files = Safety.scan_directory(root)
+    publish_files(options, slug, {source: root, files: files, kind: 'directory', digest: Article.digest(files)})
+  rescue Errno::ENOENT
+    raise Error, 'Publishing directory does not exist.'
+  end
 
-    files = collect_files(root)
-    raise Error, "#{directory} contains no files" if files.empty?
-
-    response, payload = request(:get, "/api/works/#{escape(slug)}", options)
-    if response.code == '404'
-      response, payload = request(:post, '/api/works', options,
-                                  form: { slug: slug, title: options[:title] }.compact)
-      fail_on_error(response, payload)
-      puts "created work #{slug} (draft)" unless options[:json]
-    else
-      fail_on_error(response, payload)
+  def article(options, input, render_only: false)
+    package = Article.render(input, title: options[:title], description: options[:description], tags: options[:tags])
+    metadata = package[:metadata]
+    effective = options.merge(title: metadata['title'], description: metadata['description'],
+                              tags: metadata['tags'], visibility: options[:visibility])
+    state = options[:no_state] || render_only ? nil : PublicationState.new(options[:project_dir])
+    record = options[:slug] ? state&.for_slug(options[:host], options[:slug].downcase) :
+                             state&.for_source(options[:host], package[:source])
+    slug = options[:slug] || record&.fetch('slug') || metadata['slug']
+    if render_only
+      raise Error, 'render requires --output DIR.' if options[:output].to_s.empty?
+      destination = File.expand_path(options[:output])
+      raise Error, 'Output must be a new directory with an existing parent.' if File.exist?(destination) ||
+        File.symlink?(destination) || !File.directory?(File.dirname(destination))
+      if options[:dry_run]
+        puts JSON.pretty_generate(rendered: false, dry_run: true, files: package[:files].map(&:first), title: metadata['title'])
+        return
+      end
+      Dir.mkdir(destination)
+      package[:files].each do |relative, bytes|
+        path = File.join(destination, relative)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.binwrite(path, bytes)
+      end
+      puts JSON.pretty_generate(rendered: true, output: destination, title: metadata['title'], files: package[:files].map(&:first))
+      return
     end
+    raise Error, 'First article publication needs --slug NAME or a front matter slug.' if slug.to_s.empty?
+    # Front-matter audience seeds only the first publish. Once recorded, omission
+    # preserves live settings rather than replaying a stale audience from a file.
+    effective[:new_visibility] = options[:visibility] || metadata['visibility'] || 'private'
+    publish_files(effective, slug, package.merge(kind: 'article'))
+  end
 
-    body, boundary = multipart_body({ 'username' => slug }, files)
-    response, payload = request(:post, '/api/upload', options,
-                                body: body,
+  def metadata_form(options)
+    {title: options[:title], description: options[:description], tags: options[:tags],
+     visibility: options[:visibility]}.reject { |_, value| value.nil? }
+  end
+
+  def validate_metadata!(options)
+    title = options[:title]
+    raise Error, 'Title must contain 1–100 characters.' if title && !title.strip.length.between?(1, 100)
+    raise Error, 'Description cannot exceed 500 characters.' if options[:description] && options[:description].length > 500
+    raise Error, 'Version note cannot exceed 500 characters.' if options[:note] && options[:note].length > 500
+    Article.normalize_tags(options[:tags]) if options[:tags]
+  end
+
+  def publish_files(options, slug, package)
+    raise Error, 'Work name must use letters, numbers and hyphens (max 32 characters).' unless
+      slug.to_s.match?(/\A[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,30}[a-zA-Z0-9])?\z/)
+    validate_metadata!(options)
+    slug = slug.downcase
+    raise Error, 'Publishing package is empty or exceeds 100 MB.' if package[:files].empty? ||
+      package[:files].sum { |_, bytes| bytes.bytesize } > 100_000_000
+    state = options[:no_state] ? nil : PublicationState.new(options[:project_dir])
+    record = state&.for_slug(options[:host], slug)
+    if options[:dry_run]
+      puts JSON.pretty_generate(dry_run: true, origin: options[:host], slug: slug, kind: package[:kind],
+        title: options[:title], description: options[:description], tags: options[:tags],
+        visibility: options[:visibility] || (record ? 'preserve' : (options[:new_visibility] || 'preserve-or-public')),
+        files: package[:files].map(&:first), content_sha256: package[:digest], recorded_version: record&.dig('version'))
+      return
+    end
+    require_credentials!(options)
+    response, payload = request(:get, "/api/works/#{escape(slug)}", options)
+    existing = response.code != '404'
+    if existing
+      fail_on_error(response, payload)
+      work = payload.fetch('work')
+      if record && (record['owner'] != work['owner'] || record['version'] != work['version'])
+        raise Error, 'Published work changed since the local record. Inspect it before updating; nothing was uploaded.'
+      end
+    else
+      raise Error, 'Recorded work is unavailable; do not recreate it automatically.' if record
+      form = metadata_form(options).merge(slug: slug)
+      form[:visibility] ||= options[:new_visibility] if options[:new_visibility]
+      response, payload = request(:post, '/api/works', options, form: form)
+      fail_on_error(response, payload)
+      work = payload.fetch('work')
+    end
+    body, boundary = multipart_bytes({'username' => slug}, package[:files])
+    response, payload = request(:post, '/api/upload', options, body: body,
                                 content_type: "multipart/form-data; boundary=#{boundary}")
     fail_on_error(response, payload)
-    puts "uploaded #{files.length} file(s)" unless options[:json]
-
-    response, payload = request(:post, "/api/works/#{escape(slug)}/publish", options,
-                                form: options[:title] ? { title: options[:title] } : nil)
+    raise Error, 'Some files failed to upload; publication was not attempted.' if payload['message'].to_s.match?(/\bfailed\b/i)
+    form = metadata_form(options).merge(expected_version: work['version'] || 0,
+                                        file_paths: JSON.generate(package[:files].map(&:first)),
+                                        content_sha256: package[:digest])
+    form[:note] = options[:note] if options[:note]
+    response, payload = request(:post, "/api/works/#{escape(slug)}/publish", options, form: form)
     fail_on_error(response, payload)
-
+    published = payload.fetch('work')
+    begin
+      state&.write('origin' => options[:host], 'slug' => slug, 'source' => package[:source],
+                   'kind' => package[:kind], 'title' => published['title'], 'owner' => published['owner'],
+                   'version' => published['version'], 'content_sha256' => package[:digest],
+                   'updated_at' => Time.now.utc.iso8601)
+    rescue Error, SystemCallError
+      warn 'Publication succeeded, but the local record could not be saved. Do not publish again blindly.'
+    end
     if options[:json]
       puts JSON.pretty_generate(payload)
     else
       puts "published #{slug}"
-      puts payload['url'] if payload['url']
+      puts payload['url']
     end
+  end
+
+  def settings(options, slug)
+    validate_metadata!(options)
+    form = metadata_form(options)
+    raise Error, 'settings needs --title, --description, --tags or --visibility.' if form.empty?
+    if options[:dry_run]
+      puts JSON.pretty_generate(dry_run: true, origin: options[:host], slug: slug, settings: form)
+      return
+    end
+    require_credentials!(options)
+    response, payload = request(:post, "/api/works/#{escape(slug)}/settings", options, form: form)
+    fail_on_error(response, payload)
+    puts JSON.pretty_generate(payload)
   end
 
   def unpublish(options, slug)
@@ -175,21 +309,14 @@ module WorkCLI
   end
 
   def collect_files(root)
-    base = Pathname.new(root)
-    Dir.glob(File.join(root, '**', '*'), File::FNM_DOTMATCH).sort.filter_map do |absolute|
-      next if File.directory?(absolute)
-      next if File.symlink?(absolute)
-
-      relative = Pathname.new(absolute).relative_path_from(base).to_s
-      next if relative == '.' || relative == '..'
-      next if relative == '.git' || relative.start_with?('.git/')
-      next if File.basename(relative) == '.DS_Store'
-
-      [relative, absolute]
-    end
+    Safety.scan_directory(root).map { |relative, _| [relative, File.join(root, relative)] }
   end
 
   def multipart_body(fields, files)
+    multipart_bytes(fields, files.map { |relative, absolute| [relative, File.binread(absolute)] })
+  end
+
+  def multipart_bytes(fields, files)
     boundary = "----work#{SecureRandom.hex(16)}"
     body = String.new(encoding: Encoding::BINARY)
 
@@ -200,11 +327,11 @@ module WorkCLI
       body << "\r\n"
     end
 
-    files.each do |relative, absolute|
+    files.each do |relative, bytes|
       body << "--#{boundary}\r\n"
       body << "Content-Disposition: form-data; name=\"#{quote(relative)}\"; filename=\"#{quote(File.basename(relative))}\"\r\n"
       body << "Content-Type: application/octet-stream\r\n\r\n"
-      body << File.binread(absolute)
+      body << bytes.b
       body << "\r\n"
     end
 
@@ -250,9 +377,12 @@ module WorkCLI
   end
 
   def fail_on_error(response, payload)
-    return if response.code.to_i.between?(200, 299)
+    if response.code.to_i.between?(200, 299)
+      raise Error, 'Target did not return a valid neocities response; nothing further was attempted.' unless payload.is_a?(Hash) && payload['result'] == 'success'
+      return
+    end
 
-    detail = payload['message'] || payload['error_type'] || response.body.to_s[0, 300]
+    detail = payload['message'] || payload['error_type'] || 'unexpected server response'
     raise Error, "HTTP #{response.code}: #{detail}"
   end
 
@@ -261,4 +391,7 @@ module WorkCLI
   end
 end
 
+require_relative '../lib/work_cli/safety'
+require_relative '../lib/work_cli/article'
+require_relative '../lib/work_cli/state'
 WorkCLI.run(ARGV) if $PROGRAM_NAME == __FILE__

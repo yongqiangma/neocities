@@ -160,6 +160,10 @@ GEM
     json (2.19.9)
     jwt (3.2.0)
       base64
+    kramdown (2.5.1)
+      rexml (>= 3.3.9)
+    kramdown-parser-gfm (1.1.0)
+      kramdown (~> 2.0)
     llhttp-ffi (0.5.1)
       ffi-compiler (~> 1.0)
       rake (~> 13.0)
@@ -433,6 +437,8 @@ DEPENDENCIES
   io-extra
   ipaddress
   json (>= 2.3.0)
+  kramdown (~> 2.5)
+  kramdown-parser-gfm (~> 1.1)
   logger (= 1.6.5)
   m
   magic

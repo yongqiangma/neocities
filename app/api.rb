@@ -325,6 +325,11 @@ end
 
 post '/api/works' do
   require_api_credentials
+  begin
+    attributes = WorkPublication.metadata_attributes(params)
+  rescue WorkPublication::Error => error
+    api_error 400, 'invalid_metadata', error.message
+  end
 
   slug = params[:slug].to_s.strip.downcase
   api_error 400, 'missing_slug', 'you must provide a slug' if slug.empty?
@@ -359,8 +364,7 @@ post '/api/works' do
 
   # The new-site template writes its own <title>, so apply the requested title
   # after the initial files exist.
-  title = params[:title].to_s.strip
-  work.update(title: title[0, 200]) unless title.empty?
+  work.update(attributes) unless attributes.empty?
 
   api_success work: work_json(work)
 end
@@ -371,6 +375,17 @@ get '/api/works/:slug' do
   api_success work: work_json(work)
 end
 
+post '/api/works/:slug/settings' do
+  require_api_credentials
+  work = find_owned_work(params[:slug])
+  begin
+    WorkPublication.metadata(work, params)
+  rescue WorkPublication::Error => error
+    api_error 400, 'invalid_metadata', error.message
+  end
+  api_success work: work_json(work)
+end
+
 post '/api/works/:slug/publish' do
   require_api_credentials
   work = find_owned_work(params[:slug])
@@ -378,10 +393,30 @@ post '/api/works/:slug/publish' do
   unless work.file_exists?('index.html')
     api_error 400, 'missing_index', 'publishing requires an index.html at the site root'
   end
-  title = params[:title].to_s.strip
-  work.update(title: title[0, 200]) unless title.empty?
   begin
-    WorkPublication.publish(work, params[:note])
+    attributes = WorkPublication.metadata_attributes(params)
+    expected_version = nil
+    if params.key?('expected_version')
+      unless params[:expected_version].to_s.match?(/\A\d+\z/)
+        api_error 400, 'invalid_version', 'expected_version must be a non-negative integer'
+      end
+      expected_version = params[:expected_version].to_i
+    end
+    file_paths = nil
+    if params.key?('file_paths')
+      begin
+        file_paths = JSON.parse(params[:file_paths].to_s)
+      rescue JSON::ParserError
+        api_error 400, 'invalid_file_paths', 'file_paths must be a JSON array'
+      end
+      api_error 400, 'invalid_file_paths', 'file_paths must be a JSON array' unless file_paths.is_a?(Array)
+    end
+    expected_digest = params[:content_sha256]
+    if expected_digest && !expected_digest.to_s.match?(/\A[0-9a-f]{64}\z/)
+      api_error 400, 'invalid_content_digest', 'content_sha256 must be a SHA-256 hex digest'
+    end
+    WorkPublication.publish(work, params[:note], attributes: attributes, expected_version: expected_version,
+                            file_paths: file_paths, expected_digest: expected_digest)
   rescue WorkPublication::Error => error
     api_error 400, 'publication_failed', error.message
   end
@@ -414,6 +449,7 @@ end
 def work_json(work)
   {
     slug: work.username,
+    owner: work.owner.username,
     title: work_display_title(work),
     published: work.is_published == true,
     visibility: work.work_visibility,

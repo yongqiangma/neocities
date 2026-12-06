@@ -62,6 +62,8 @@ gem 'image_optimizer' # apt install optipng jpegoptim pngquant
 gem 'rubyzip', require: 'zip'
 gem 'airbrake'
 gem 'csv'
+gem 'kramdown', '~> 2.5', require: false
+gem 'kramdown-parser-gfm', '~> 1.1', require: false
 
 group :development, :test do
   gem 'pry'

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require 'fileutils'
 require 'securerandom'
+require_relative '../lib/work_content'
 
 class WorkVersion < Sequel::Model(:work_versions)
 end
@@ -101,6 +102,11 @@ module WorkPublication
   end
 
   def metadata(work, params)
+    attributes = metadata_attributes(params)
+    work.update(attributes) unless attributes.empty?
+  end
+
+  def metadata_attributes(params)
     attributes = {}
     if params.key?('title') || params.key?(:title)
       title = params[:title].to_s.strip
@@ -124,7 +130,7 @@ module WorkPublication
     if params.key?('source_download') || params.key?(:source_download)
       attributes[:work_source_download] = %w[1 true on].include?(params[:source_download].to_s)
     end
-    work.update(attributes) unless attributes.empty?
+    attributes
   end
 
   def create(owner, slug, title)
@@ -169,11 +175,19 @@ module WorkPublication
          .map { |path| path.delete_prefix(draft(work) + '/') }.sort
   end
 
-  def publish(work, note='')
+  def publish(work, note='', attributes: {}, expected_version: nil, file_paths: nil, expected_digest: nil)
     lock(work) do
       work.refresh
+      if expected_version && version(work)&.number.to_i != expected_version
+        raise Error, '发布版本已改变，请先检查线上版本；本次未发布'
+      end
       raise Error, '发布需要根目录 index.html' unless file(draft(work), 'index.html')
-      paths = files(work)
+      paths = file_paths || files(work)
+      if file_paths
+        raise Error, '发布文件清单无效' unless paths.is_a?(Array) && paths.length.between?(1, 15_000) &&
+          paths.all? { |path| path.is_a?(String) && !path.start_with?('/') && !work.invalid_path?(path) } &&
+          paths.uniq.length == paths.length && paths.include?('index.html')
+      end
       paths.each { |path| raise Error, '无效的作品文件' unless file(draft(work), path) }
       size = paths.sum { |path| File.size(File.join(draft(work), path)) }
       retained_size = WorkVersion.where(site_id: work.id).sum(:size).to_i
@@ -188,11 +202,15 @@ module WorkPublication
           FileUtils.mkdir_p(File.dirname(output))
           FileUtils.cp(file(draft(work), path), output)
         end
+        if expected_digest
+          actual_digest = WorkContent.digest(paths.map { |path| [path, Digest::SHA256.file(File.join(destination, path)).hexdigest] })
+          raise Error, '草稿内容已改变，本次未发布，请重新检查文件' unless actual_digest == expected_digest
+        end
         DB.transaction do
           number = WorkVersion.where(site_id: work.id).max(:number).to_i + 1
           version = WorkVersion.create(site_id: work.id, number: number, storage_key: storage_key,
                                        note: note.to_s[0, 500], size: size, created_at: Time.now)
-          work.update(published_work_version_id: version.id, is_published: true, published_at: Time.now)
+          work.update(attributes.merge(published_work_version_id: version.id, is_published: true, published_at: Time.now))
         end
         committed = true
       ensure

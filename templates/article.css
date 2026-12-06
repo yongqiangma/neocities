@@ -1,0 +1,24 @@
+:root { color-scheme:light dark; --paper:#fff; --canvas:#f6f8fa; --ink:#19312d; --muted:#697b76; --line:#e2e9e6; --accent:#146855; --code:#eff4f1; }
+* { box-sizing:border-box; }
+body { margin:0; font:16px/1.85 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:var(--canvas); }
+.article-page { max-width:880px; padding:54px 64px 32px; margin:40px auto; border:1px solid var(--line); border-radius:16px; background:var(--paper); }
+.article-eyebrow { color:var(--accent); font-size:11px; letter-spacing:2px; font-weight:700; }
+.article-header { border-bottom:1px solid var(--line); padding-bottom:26px; margin-bottom:30px; }
+h1 { font-size:36px; line-height:1.4; margin:16px 0; overflow-wrap:anywhere; }
+.article-summary { color:var(--muted); }
+.article-meta { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--muted); }
+.article-tag { background:var(--code); color:var(--accent); border-radius:4px; padding:1px 8px; }
+.article-content h2,.article-content h3 { line-height:1.5; margin-top:32px; }
+.article-content a { color:var(--accent); text-underline-offset:3px; overflow-wrap:anywhere; }
+.article-content img { max-width:100%; height:auto; border-radius:7px; }
+.article-content pre { background:var(--code); padding:18px; border-radius:8px; overflow:auto; line-height:1.6; }
+code { font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; background:var(--code); border-radius:3px; padding:2px 4px; }
+pre code { padding:0; }
+blockquote { color:var(--muted); border-left:3px solid var(--accent); margin-left:0; padding-left:20px; }
+table { border-collapse:collapse; width:100%; display:block; overflow:auto; font-size:14px; }
+th,td { padding:10px 14px; border:1px solid var(--line); }
+th { background:var(--code); }
+hr { border:0; border-top:1px solid var(--line); margin:30px 0; }
+.article-footer { border-top:1px solid var(--line); margin-top:40px; padding-top:20px; font-size:11px; color:var(--muted); }
+@media(max-width:640px) { .article-page { margin:0; padding:28px 22px; border:0; border-radius:0; } h1 { font-size:28px; } }
+@media(prefers-color-scheme:dark) { :root { --paper:#14221f; --canvas:#0e1815; --ink:#ddeae5; --muted:#a3b9af; --line:#2e4139; --accent:#8ed4b5; --code:#21342a; } }

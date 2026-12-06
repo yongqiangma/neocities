@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= h(metadata['title']) %></title>
+  <meta name="description" content="<%= h(metadata['description']) %>">
+  <link rel="stylesheet" href="assets/article.css">
+</head>
+<body>
+  <main class="article-page">
+    <header class="article-header">
+      <p class="article-eyebrow">NEOCITIES / ARTICLE</p>
+      <h1><%= h(metadata['title']) %></h1>
+      <p class="article-summary"><%= h(metadata['description']) %></p>
+      <div class="article-meta">
+        <% if metadata['author'] %><span><%= h(metadata['author']) %></span><% end %>
+        <% if metadata['date'] %><time><%= h(metadata['date']) %></time><% end %>
+        <% metadata.fetch('tags', '').split(', ').each do |tag| %><span class="article-tag"><%= h(tag) %></span><% end %>
+      </div>
+    </header>
+    <article class="article-content"><%= content %></article>
+    <footer class="article-footer">Published with Neocities · 独立文章页面</footer>
+  </main>
+</body>
+</html>

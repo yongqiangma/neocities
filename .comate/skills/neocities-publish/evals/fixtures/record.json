@@ -1,0 +1,1 @@
+{"version":1,"deployments":[{"origin":"http://127.0.0.1:9292","slug":"original-article","source":"fixtures/article.md","owner":"demo","version":2,"kind":"article","title":"旧文章"}]}

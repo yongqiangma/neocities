@@ -60,6 +60,14 @@ docker compose -f compose.local.yml exec -T \
 作品广场支持关键词、标签和排序；源码下载由作者开关控制，只包含已发布版本。
 原来的 `bin/work` 与作品 API 仍可使用。
 
+## Markdown 文章与项目 skill
+
+现已支持 `bin/work article` 直接渲染并发布 Markdown、`render` 仅生成文章 HTML，
+以及简介、标签、可见范围、版本说明和 `.neocities.json` 发布记录。
+新文章默认私密，更新未指定的权限保持服务器当前值。
+使用命令、资源安全规则和项目专用 `neocities-publish` skill 见
+[ARTICLE-PUBLISHING.md](ARTICLE-PUBLISHING.md)。
+
 ## 存储与权限
 
 - 草稿在 `storage/works/<作品名>/draft`，不可变版本在
