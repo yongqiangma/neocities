@@ -530,7 +530,7 @@ class Site < Sequel::Model
       self.domain = nil
       self.save_changes validate: false
       owner.end_supporter_membership! if parent?
-      FileUtils.mkdir_p File.join(DELETED_SITES_ROOT, sharding_dir)
+      FileUtils.mkdir_p File.dirname(deleted_files_path)
 
       begin
         FileUtils.mv files_path, deleted_files_path
@@ -551,7 +551,7 @@ class Site < Sequel::Model
 
   def undelete!
     return false unless Dir.exist? deleted_files_path
-    FileUtils.mkdir_p File.join(SITE_FILES_ROOT, sharding_dir)
+    FileUtils.mkdir_p File.dirname(files_path)
 
     DB.transaction {
       FileUtils.mv deleted_files_path, files_path
@@ -561,6 +561,7 @@ class Site < Sequel::Model
 
     update_redis_proxy_record
     purge_all_cache
+    WorkPublication.publish(self, '恢复已有作品') if work? && is_published && published_work_version_id.nil?
     true
   end
 
@@ -1128,6 +1129,9 @@ class Site < Sequel::Model
 
   def validate
     super
+    if work? && !new? && changed_columns.include?(:username) && @old_username && @old_username != username
+      errors.add :username, '作品名称创建后不能修改，请创建一个新作品。'
+    end
 
     if !self.class.valid_username?(values[:username])
       errors.add :username, 'Usernames can only contain letters, numbers, and hyphens, and cannot start or end with a hyphen.'
@@ -1290,11 +1294,13 @@ class Site < Sequel::Model
 
   def base_files_path(name=username)
     raise 'username missing' if name.nil? || name.empty?
+    return WorkPublication.draft(self) if work? && name == username
     File.join SITE_FILES_ROOT, self.class.sharding_dir(name), name
   end
 
   def base_deleted_files_path(name=username)
     raise 'username missing' if name.nil? || name.empty?
+    return File.join(WorkPublication.root(self), 'deleted') if work? && name == username
     File.join DELETED_SITES_ROOT, self.class.sharding_dir(name), name
   end
 
@@ -1771,7 +1777,7 @@ class Site < Sequel::Model
 
   def self.browse_dataset
     dataset.select(:id,:username,:hits,:views,:created_at,:plan_type,:parent_site_id,:domain,:score,:title).
-      where(is_deleted: false, is_banned: false, is_crashing: false, site_changed: true)
+      where(is_deleted: false, is_banned: false, is_crashing: false, site_changed: true, is_work: false)
   end
 
   def self.moderation_dataset
@@ -1922,6 +1928,22 @@ class Site < Sequel::Model
 
   # array of hashes: filename, tempfile, opts.
   def store_files(files, opts={})
+    if work?
+      return WorkPublication.lock(self) do
+        begin
+          store_files_unlocked(files, opts)
+        ensure
+          # Reconcile even when a filesystem error interrupts a multi-file
+          # upload after earlier entries were committed.
+          DB[:sites].where(id: id).update(space_used: site_files_dataset.sum(:size).to_i)
+          refresh
+        end
+      end
+    end
+    store_files_unlocked(files, opts)
+  end
+
+  def store_files_unlocked(files, opts={})
     results = []
     new_size = 0
 
@@ -1940,6 +1962,14 @@ class Site < Sequel::Model
       return {error: true, error_type: 'too_many_files', message: "cannot exceed the maximum site files limit (#{plan_feature(:maximum_site_files)})"}
     end
 
+    if work? && files.any? { |entry| entry[:filename].to_s.include?('..') || invalid_path?(entry[:filename]) }
+      return {error: true, error_type: 'invalid_filename', message: '上传包含无效文件路径'}
+    end
+    incoming_paths = work? ? files.map { |entry| scrubbed_path(entry[:filename]) } : []
+    if work? && incoming_paths.uniq.length != incoming_paths.length
+      return {error: true, error_type: 'parent_path_conflict', message: '一次上传不能包含重复文件路径'}
+    end
+    incoming_path_set = incoming_paths.each_with_object({}) { |path, set| set[path] = true }
     # Validate each file before processing
     files.each do |file|
       # First check for directory traversal attempts in the original path
@@ -1950,6 +1980,20 @@ class Site < Sequel::Model
       scrubbed = scrubbed_path(file[:filename])
 
       file_with_scrubbed = {filename: scrubbed, tempfile: file[:tempfile]}
+      if work?
+        current_parent = files_path
+        scrubbed.split('/')[0...-1].each do |part|
+          current_parent = File.join(current_parent, part)
+          if File.symlink?(current_parent) || (File.exist?(current_parent) && !File.directory?(current_parent))
+            return {error: true, error_type: 'parent_path_conflict', message: '文件父路径与已有文件冲突'}
+          end
+        end
+        parent_parts = scrubbed.split('/')[0...-1]
+        parents = parent_parts.each_index.map { |index| parent_parts[0..index].join('/') }
+        if parents.any? { |parent| incoming_path_set[parent] } || File.symlink?(files_path(scrubbed))
+          return {error: true, error_type: 'parent_path_conflict', message: '上传文件之间存在路径冲突或符号链接'}
+        end
+      end
       if !okay_to_upload?(file_with_scrubbed)
         return {error: true, error_type: 'invalid_file_type', message: "#{file[:filename]} is not an allowed file type for free sites, supporter required"}
       end
@@ -2031,6 +2075,11 @@ class Site < Sequel::Model
   end
 
   def delete_file(path)
+    return WorkPublication.lock(self) { delete_file_unlocked(path) } if work?
+    delete_file_unlocked(path)
+  end
+
+  def delete_file_unlocked(path)
     return false if files_path(path) == files_path
     path = scrubbed_path path
     attempts = 0
@@ -2150,6 +2199,11 @@ class Site < Sequel::Model
   private
 
   def store_file(path, uploaded, opts={})
+    return WorkPublication.lock(self) { store_file_unlocked(path, uploaded, opts) } if work?
+    store_file_unlocked(path, uploaded, opts)
+  end
+
+  def store_file_unlocked(path, uploaded, opts={})
     relative_path = scrubbed_path path
     path = files_path path
     pathname = Pathname(path)
@@ -2176,7 +2230,7 @@ class Site < Sequel::Model
 
     uploaded_size = uploaded.size
 
-    if relative_path == 'index.html'
+    if relative_path == 'index.html' && !work?
       begin
         new_title = Nokogiri::HTML(File.read(uploaded.path)).css('title').first.text
       rescue NoMethodError => e
@@ -2190,10 +2244,20 @@ class Site < Sequel::Model
       end
     end
 
-    FileUtils.cp uploaded.path, path
-    File.chmod 0640, path
+    if work?
+      # Do not truncate a previous draft if copying is interrupted (e.g. ENOSPC).
+      # The temp file lives beside the destination so rename is atomic.
+      Tempfile.create(['.work-write-', '.tmp'], File.dirname(path)) do |temporary|
+        FileUtils.cp uploaded.path, temporary.path
+        File.chmod 0640, temporary.path
+        File.rename(temporary.path, path)
+      end
+    else
+      FileUtils.cp uploaded.path, path
+      File.chmod 0640, path
+    end
 
-    SiteChange.record self, relative_path if !opts[:new_install] && File.extname(relative_path).match(HTML_REGEX)
+    SiteChange.record self, relative_path if !work? && !opts[:new_install] && File.extname(relative_path).match(HTML_REGEX)
 
     site_file ||= SiteFile.new site_id: self.id, path: relative_path
 
@@ -2202,8 +2266,10 @@ class Site < Sequel::Model
     site_file.set updated_at: Time.now
     site_file.save
 
-    purge_cache path
-    generate_thumbnail_or_screenshot relative_path, SCREENSHOT_DELAY_SECONDS
+    unless work?
+      purge_cache path
+      generate_thumbnail_or_screenshot relative_path, SCREENSHOT_DELAY_SECONDS
+    end
 
     true
   end

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Works Publish · 作品发布演示</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <main>
+    <nav><span>NEOCITIES / WORKS</span><a href="/works">浏览所有作品 ↗</a></nav>
+    <section class="hero">
+      <p class="eyebrow"><span class="dot"></span> WORKS-PUBLISH · 本地功能演示</p>
+      <h1>让作品，<br><em>有一个自己的网址。</em></h1>
+      <p class="intro">这是通过当前分支的 CLI 上传并发布的示例作品。页面由真实的作品访问路由提供，展示静态网站从草稿到公开发布的完整流程。</p>
+      <div class="actions">
+        <a class="button" href="/works">查看作品目录 →</a>
+        <a class="secondary" href="about/">查看子页面 ↗</a>
+      </div>
+    </section>
+    <section class="cards" aria-label="功能说明">
+      <article><span class="number">01</span><h2>创建草稿</h2><p>用独立 slug 创建作品。草稿不会出现在公开作品目录中。</p></article>
+      <article><span class="number">02</span><h2>上传并发布</h2><p>上传 HTML、CSS 和其他静态资源，发布后获得可分享的作品地址。</p></article>
+      <article><span class="number">03</span><h2>匿名访问</h2><p>访客无需登录即可打开作品页面，也可以通过作品目录发现内容。</p></article>
+    </section>
+    <section class="terminal">
+      <p>通过仓库自带 CLI 发布</p>
+      <code>work publish works-demo ./local-demo/work</code>
+      <div>发布后：/w/works-demo/ · 撤回后：公开访问返回 404</div>
+    </section>
+    <footer><span>示例内容 · 非历史线上数据</span><span>HTML + CSS / 独立静态作品</span></footer>
+  </main>
+</body>
+</html>

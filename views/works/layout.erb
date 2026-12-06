@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= @title %> · Works</title>
+  <link rel="stylesheet" href="/css/works.css">
+  <script src="/js/works.js" defer></script>
+</head>
+<body class="works-app">
+  <header class="works-nav">
+    <a class="works-brand" href="/works"><span class="works-brand-mark">W</span> WORKS <small>创作 · 发布 · 分享</small></a>
+    <nav aria-label="主导航">
+      <a href="/works">作品广场</a>
+      <% if signed_in? %>
+        <a href="/my/works">我的作品</a>
+        <a class="works-button small" href="/my/works/new">＋ 创建作品</a>
+        <span class="works-user"><%= current_site.owner.username %></span>
+        <form method="post" action="/signout"><%== csrf_token_input_html %><button class="works-text-button" type="submit">退出</button></form>
+      <% else %>
+        <a class="works-button small" href="/signin">登录管理</a>
+      <% end %>
+    </nav>
+  </header>
+  <main class="works-main">
+    <% if flash[:error] %><div class="works-alert error" role="alert"><%= flash[:error] %></div><% end %>
+    <% if flash[:success] %><div class="works-alert success" role="status"><%= flash[:success] %></div><% end %>
+    <%== yield %>
+  </main>
+  <footer class="works-footer">Works · 独立草稿与版本发布 <span>默认私密 · 按权限分享</span></footer>
+</body>
+</html>

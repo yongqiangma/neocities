@@ -1,0 +1,53 @@
+name: neocities-works-publish
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: neocities
+      POSTGRES_PASSWORD: neocities-local-only
+      POSTGRES_DB: neocities
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U neocities -d neocities"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  web:
+    image: neocities-works-publish-web:local
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    restart: unless-stopped
+    command: ["bundle", "exec", "puma", "-e", "development", "-b", "tcp://0.0.0.0:9292", "config.ru"]
+    environment:
+      RACK_ENV: development
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - .:/app
+    ports:
+      - "127.0.0.1:9292:9292"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:

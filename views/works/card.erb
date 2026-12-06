@@ -1,0 +1,14 @@
+<article class="works-card">
+  <a class="works-card-cover" href="<%= manage ? "/my/works/#{work.username}" : "/works/#{work.username}" %>">
+    <span class="works-cover-icon"><%= work_display_title(work)[0].to_s.upcase %></span>
+    <span><%= work.username %></span>
+    <span class="works-cover-badge"><%= manage ? work_status(work) : WorkPublication::VISIBILITIES[work.work_visibility] %></span>
+  </a>
+  <div class="works-card-content">
+    <h3><a href="<%= manage ? "/my/works/#{work.username}" : "/works/#{work.username}" %>"><%= work_display_title(work) %></a></h3>
+    <p><%= work.work_description.empty? ? '一个独立的静态网站作品。' : work.work_description %></p>
+    <div class="works-tags"><% WorkPublication.tags(work).each do |tag| %><a href="/works?tag=<%= Rack::Utils.escape(tag) %>"><%= tag %></a><% end %></div>
+    <div class="works-card-meta"><span><%= work.owner&.username %></span><span><%= (work.published_at || work.updated_at)&.strftime('%Y-%m-%d') %></span></div>
+    <% if manage %><div class="works-card-actions"><a href="/my/works/<%= work.username %>">管理作品 →</a><a href="/preview/<%= work.username %>/" target="_blank" rel="noopener">预览草稿 ↗</a></div><% end %>
+  </div>
+</article>

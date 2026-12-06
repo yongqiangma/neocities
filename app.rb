@@ -2,6 +2,7 @@
 require './environment.rb'
 require './app_helpers.rb'
 
+use WorkStorageGuard
 use Rack::Session::Cookie, key:          'neocities',
                            path:         '/',
                            expire_after: 31556926, # one year in seconds
@@ -14,7 +15,7 @@ use Rack::TempfileReaper
 
 helpers do
   def public_work_path?
-    request.path == '/works' || request.path.start_with?('/w/')
+    request.path == '/works' || request.path.start_with?('/w/', '/preview/')
   end
 
   def work_display_title(work)
@@ -95,6 +96,13 @@ end
 WHITELISTED_POST_PATHS = ['/create_validate_all', '/create_validate', '/create', '/search', '/search/'].freeze
 
 before do
+  if request.path =~ %r{\A/site/([^/]+)}
+    legacy_name = Rack::Utils.unescape_path(Regexp.last_match(1)).sub(/\.rss\z/, '')
+    not_found if Site[username: legacy_name]&.work?
+  end
+  if request.path.start_with?('/my/works') && request.post? && !csrf_safe?
+    halt 403, 'CSRF 验证失败，请刷新页面后重试'
+  end
   if request.path.match /^\/api\//i
     @api = true
     content_type :json
@@ -127,7 +135,7 @@ before do
     end
   end
 
-  if params[:tag]
+  if params[:tag] && request.path != '/works'
     begin
       params.delete 'tag' if params[:tag].nil? || !params[:tag].is_a?(String) || params[:tag].strip.empty? || params[:tag].match?(Tag::INVALID_TAG_REGEX)
     rescue Encoding::CompatibilityError, ArgumentError

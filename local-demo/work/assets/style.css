@@ -1,0 +1,34 @@
+:root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #193c2d; background: #f5f4eb; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1120px; padding: 0 36px; margin: auto; }
+a { color: inherit; text-decoration: none; }
+nav { display: flex; justify-content: space-between; align-items: center; padding: 29px 0; border-bottom: 1px solid #d5ddcf; font-size: 13px; font-weight: 650; letter-spacing: 1px; gap: 16px; }
+nav a { letter-spacing: 0; }
+.hero { padding: 72px 0 56px; max-width: 840px; }
+.eyebrow { font-size: 12px; letter-spacing: 2px; font-weight: 600; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #5e9645; margin-right: 9px; }
+h1 { margin: 26px 0; font-size: clamp(40px, 6vw, 70px); line-height: 1.25; font-weight: 650; letter-spacing: -2px; }
+h1 em { color: #598347; font-style: normal; }
+.intro { max-width: 660px; line-height: 1.9; font-size: 16px; color: #637263; }
+.actions { display: flex; align-items: center; gap: 26px; margin-top: 30px; }
+.button { padding: 15px 23px; background: #234c36; color: white; border-radius: 7px; font-size: 14px; }
+.button:hover { background: #386149; }
+.secondary { font-size: 14px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+article { padding: 28px; background: #fffef8; border: 1px solid #dee3d5; border-radius: 11px; }
+.number { font-family: monospace; color: #8a9d77; font-size: 15px; }
+h2 { font-size: 20px; margin: 19px 0 12px; }
+article p { color: #6c7967; line-height: 1.8; font-size: 14px; margin-bottom: 0; }
+.terminal { background: #1d382d; border-radius: 11px; margin-top: 28px; padding: 26px 30px; color: #edf1df; }
+.terminal p { color: #a8bc9a; font-size: 12px; margin: 0 0 14px; }
+.terminal code { font-size: 16px; display: block; overflow-wrap: anywhere; }
+.terminal div { margin-top: 18px; font-size: 12px; color: #a8bc9a; line-height: 1.7; }
+footer { display: flex; justify-content: space-between; padding: 30px 0; font-size: 11px; color: #819079; gap: 16px; }
+@media (max-width: 680px) {
+  main { padding: 0 22px; }
+  .hero { padding: 46px 0 38px; }
+  .cards { grid-template-columns: 1fr; }
+  .actions, footer { flex-wrap: wrap; }
+  nav { font-size: 10px; }
+}

@@ -4,6 +4,8 @@
   </li>
 <% end %>
   <% unless signed_in? && current_site.tutorial_required %>
+    <li><a href="/works">作品广场</a></li>
+    <% if signed_in? %><li><a href="/my/works">我的作品</a></li><% end %>
     <li>
       <a href="/browse" id="browse-link">Websites</a>
       <script>

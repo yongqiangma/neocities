@@ -1,0 +1,7 @@
+<a class="works-back" href="/my/works/<%= @work.username %>">← 返回作品管理</a>
+<section class="works-heading"><div><p class="works-eyebrow">DRAFT EDITOR</p><h1><%= @path %></h1><p>保存只更新草稿，发布内容保持不变。</p></div><a href="/preview/<%= @work.username %>/" target="_blank" rel="noopener">预览草稿 ↗</a></section>
+<form class="works-panel works-form" method="post" action="/my/works/<%= @work.username %>/file">
+  <%== csrf_token_input_html %><input type="hidden" name="path" value="<%= @path %>">
+  <label class="sr-only" for="file-content">文件内容</label><textarea class="works-code-editor" id="file-content" name="content" rows="25" spellcheck="false"><%= @content %></textarea>
+  <button class="works-button" type="submit">保存草稿</button>
+</form>

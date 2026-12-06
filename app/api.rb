@@ -378,12 +378,13 @@ post '/api/works/:slug/publish' do
   unless work.file_exists?('index.html')
     api_error 400, 'missing_index', 'publishing requires an index.html at the site root'
   end
-
   title = params[:title].to_s.strip
-  work.title = title[0, 200] unless title.empty?
-  work.is_published = true
-  work.published_at = Time.now
-  work.save_changes validate: false
+  work.update(title: title[0, 200]) unless title.empty?
+  begin
+    WorkPublication.publish(work, params[:note])
+  rescue WorkPublication::Error => error
+    api_error 400, 'publication_failed', error.message
+  end
 
   api_success work: work_json(work), url: work_public_url(work)
 end
@@ -392,9 +393,7 @@ post '/api/works/:slug/unpublish' do
   require_api_credentials
   work = find_owned_work(params[:slug])
 
-  work.is_published = false
-  work.published_at = nil
-  work.save_changes validate: false
+  WorkPublication.unpublish(work)
 
   api_success work: work_json(work)
 end
@@ -417,6 +416,10 @@ def work_json(work)
     slug: work.username,
     title: work_display_title(work),
     published: work.is_published == true,
+    visibility: work.work_visibility,
+    description: work.work_description,
+    tags: WorkPublication.tags(work),
+    version: WorkPublication.version(work)&.number,
     published_at: work.published_at&.utc&.iso8601,
     created_at: work.created_at&.utc&.iso8601,
     updated_at: (work.site_updated_at || work.updated_at)&.utc&.iso8601,

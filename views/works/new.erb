@@ -1,0 +1,8 @@
+<section class="works-heading"><div><p class="works-eyebrow">START CREATING</p><h1>创建一个新作品</h1><p>新作品默认为私密草稿，仅你可以预览。</p></div></section>
+<form class="works-panel works-form narrow" method="post" action="/my/works">
+  <%== csrf_token_input_html %>
+  <label for="new-title">作品标题</label><input id="new-title" name="title" required maxlength="100" placeholder="例如：我的作品集">
+  <label for="new-slug">作品名称（网址标识）</label><input id="new-slug" name="slug" required maxlength="32" pattern="[a-zA-Z0-9-]+" placeholder="my-portfolio">
+  <p class="works-hint">名称全站唯一，只能使用字母、数字和连字符。创建后保持稳定。</p>
+  <button class="works-button" type="submit">创建私密草稿 →</button>
+</form>

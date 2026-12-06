@@ -1,31 +1,26 @@
-<div class="header-Outro with-columns">
-  <div class="row content">
-    <div class="col col-100">
-      <h1>Works</h1>
-      <p>Published works from the community.</p>
-    </div>
-  </div>
-</div>
-
-<div class="row content">
-  <div class="col col-100">
-    <% if @works.empty? %>
-      <p>No works have been published yet.</p>
-    <% else %>
-      <ul class="works-list">
-        <% @works.each do |work| %>
-          <li class="work-item">
-            <a class="work-title" href="<%= work.work_public_path %>"><%= Rack::Utils.escape_html(work_display_title(work)) %></a>
-            <div class="work-meta">
-              by <%= Rack::Utils.escape_html(work.owner&.username || 'unknown') %>
-              <% if work.published_at %>
-                &middot; <%= work.published_at.strftime('%Y-%m-%d') %>
-              <% end %>
-            </div>
-          </li>
-        <% end %>
-      </ul>
-      <%== will_paginate @works %>
+<section class="works-hero">
+  <p class="works-eyebrow">DISCOVER / 发现好作品</p>
+  <h1>让创作被看见。</h1>
+  <p>网站、原型和小工具。一个作品，一个可以分享的网址。</p>
+  <a class="works-button" href="<%= signed_in? ? '/my/works/new' : '/signin' %>">发布你的作品 →</a>
+</section>
+<form class="works-search" method="get" action="/works">
+  <label class="sr-only" for="work-query">搜索作品</label>
+  <input id="work-query" name="q" type="search" value="<%= @q %>" placeholder="搜索标题、简介或作品名">
+  <label class="sr-only" for="work-tag">标签</label>
+  <input id="work-tag" name="tag" value="<%= @tag %>" placeholder="按标签筛选">
+  <label class="sr-only" for="work-sort">排序</label>
+  <select id="work-sort" name="sort"><option value="latest">最新发布</option><option value="title"<% if @sort == 'title' %> selected<% end %>>标题排序</option></select>
+  <button class="works-button" type="submit">搜索</button>
+</form>
+<div class="works-section-heading"><h2>发现作品</h2><span><%= @works.pagination_record_count %> 个可访问作品</span></div>
+<% if @works.empty? %>
+  <div class="works-empty"><h3>暂时没有匹配的作品</h3><p>试试其他关键词或标签，也可以发布第一个作品。</p><a href="/works">清除筛选 →</a></div>
+<% else %>
+  <div class="works-grid">
+    <% @works.each do |work| %>
+      <%== erb :'works/card', layout: false, locals: {work: work, manage: false} %>
     <% end %>
   </div>
-</div>
+  <div class="works-pagination"><%== will_paginate @works %></div>
+<% end %>

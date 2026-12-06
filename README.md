@@ -1,3 +1,10 @@
+## works-publish branch
+
+This branch adds a local work publishing and management platform. See
+[LOCAL-DEMO.md](LOCAL-DEMO.md) for Docker setup, demo accounts, browser management,
+CLI publishing, permissions, version history, and tests. The supplied environment
+is for local development only, not production deployment.
+
 ### NOTE: THIS IS NOT FOR NEOCITIES SUPPORT! This repo is not monitored by our support staff. Any issues filed not related to the source code itself will be removed. For support please contact: https://neocities.org/contact
 
 Due to recent high levels of AI abuse on the internet, there is currently a delay in publishing the source code for the backend and a verification process for viewing the latest version.

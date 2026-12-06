@@ -1,0 +1,14 @@
+# Local development only. The works-publish branch skips ClamAV when unavailable.
+FROM ruby:3.3-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      file imagemagick libimlib2-dev libmagic-dev libpq-dev libwebp-dev \
+      optipng jpegoptim pngquant gifsicle \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY Gemfile Gemfile.lock ./
+RUN gem install bundler -v 4.0.3 --no-document && bundle install --jobs 4
+
+EXPOSE 9292
+CMD ["bundle", "exec", "puma", "-e", "development", "-b", "tcp://0.0.0.0:9292", "config.ru"]

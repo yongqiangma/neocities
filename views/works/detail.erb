@@ -1,0 +1,12 @@
+<a class="works-back" href="/works">← 作品广场</a>
+<section class="works-heading"><div><p class="works-eyebrow">PUBLISHED WORK / 已发布作品</p><h1><%= work_display_title(@work) %></h1><p><%= @work.work_description %></p></div><a class="works-button" href="<%= @work.work_public_path %>" target="_blank" rel="noopener">打开作品 ↗</a></section>
+<div class="works-panel">
+  <div class="works-detail-meta"><span>作者 <strong><%= @work.owner.username %></strong></span><span>版本 v<%= WorkPublication.version(@work).number %></span><span><%= WorkPublication::VISIBILITIES[@work.work_visibility] %></span><span><%= @work.published_at.strftime('%Y-%m-%d') %></span></div>
+  <div class="works-tags"><% WorkPublication.tags(@work).each do |tag| %><a href="/works?tag=<%= Rack::Utils.escape(tag) %>"><%= tag %></a><% end %></div>
+  <div class="works-actions">
+    <button class="works-button secondary" type="button" data-copy-url="<%= @work.work_public_path %>">复制访问链接</button>
+    <% if @work.work_source_download || WorkPublication.owned?(@work, current_site) %><a class="works-button secondary" href="/works/<%= @work.username %>/download">下载已发布源码</a><% else %><span class="works-hint">作者未开放源码下载</span><% end %>
+    <% if WorkPublication.owned?(@work, current_site) %><a href="/my/works/<%= @work.username %>">管理作品 →</a><% end %>
+  </div>
+</div>
+<div class="works-panel"><h2>关于这个作品</h2><p>这是独立发布的固定版本。后续编辑不会影响当前访问内容；作品访问范围由作者管理。</p></div>

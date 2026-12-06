@@ -1,0 +1,48 @@
+<a class="works-back" href="/my/works">← 我的作品</a>
+<section class="works-heading">
+  <div><p class="works-eyebrow"><%= work_status(@work) %> / <%= @work.username %></p><h1><%= work_display_title(@work) %></h1><p>草稿与发布版本独立保存。访问权限修改即时生效。</p></div>
+  <div class="works-actions"><a class="works-button secondary" href="/preview/<%= @work.username %>/" target="_blank" rel="noopener">预览草稿 ↗</a><% if @work.is_published %><a class="works-button" href="<%= @work.work_public_path %>" target="_blank" rel="noopener">访问已发布版本 ↗</a><% end %></div>
+</section>
+<nav class="works-tabs"><a href="#files">草稿文件</a><a href="#settings">信息与权限</a><a href="#publish">版本发布</a><a href="#grants">查看授权</a></nav>
+<div class="works-manage-grid">
+  <section class="works-panel" id="files">
+    <h2>草稿文件</h2><p class="works-hint">上传只改变草稿。点击文本文件可以在线编辑。</p>
+    <ul class="works-files"><% @files.each do |path| %><li><code><%= path %></code><% if editable_work_file?(path) %><a href="/my/works/<%= @work.username %>/file?path=<%= Rack::Utils.escape(path) %>">编辑 →</a><% end %></li><% end %></ul>
+    <form class="works-form" method="post" enctype="multipart/form-data" action="/my/works/<%= @work.username %>/upload" data-work-upload>
+      <%== csrf_token_input_html %>
+      <label for="work-files">选择文件（可以多选）</label><input id="work-files" type="file" name="files[]" multiple required>
+      <label for="work-folder">或者选择整个网站目录</label><input id="work-folder" type="file" webkitdirectory multiple data-folder-upload>
+      <p class="works-hint">网站根目录需要 index.html；目录上传会保留 CSS、JS 和子页面的相对路径。</p>
+      <button class="works-button" type="submit">上传到草稿</button><span class="works-hint" data-upload-status role="status"></span>
+    </form>
+  </section>
+  <section class="works-panel" id="settings">
+    <h2>基本信息与权限</h2>
+    <form class="works-form" method="post" action="/my/works/<%= @work.username %>/settings">
+      <%== csrf_token_input_html %>
+      <label for="work-title">标题</label><input id="work-title" name="title" value="<%= work_display_title(@work) %>" required maxlength="100">
+      <label for="work-description">简介</label><textarea id="work-description" name="description" rows="3" maxlength="500"><%= @work.work_description %></textarea>
+      <label for="work-tags">标签（逗号分隔）</label><input id="work-tags" name="tags" value="<%= WorkPublication.tags(@work).join(', ') %>" placeholder="网站, 原型, 小工具">
+      <label for="work-visibility">可见范围</label><select id="work-visibility" name="visibility"><% WorkPublication::VISIBILITIES.each do |value, label| %><option value="<%= value %>"<% if @work.work_visibility == value %> selected<% end %>><%= label %></option><% end %></select>
+      <p class="works-hint">公开：无需登录；登录用户：本站有效账号；指定用户：下方授权名单。发布和可见范围是两回事。</p>
+      <input type="hidden" name="source_download" value="0"><label class="works-checkbox"><input type="checkbox" name="source_download" value="1"<% if @work.work_source_download %> checked<% end %>> 允许有查看权限的人下载已发布源码</label>
+      <button class="works-button" type="submit">保存设置</button>
+    </form>
+  </section>
+  <section class="works-panel" id="publish">
+    <h2>发布新版本</h2>
+    <form class="works-form" method="post" action="/my/works/<%= @work.username %>/publish">
+      <%== csrf_token_input_html %><label for="version-note">版本说明</label><textarea id="version-note" name="note" maxlength="500" rows="2" placeholder="这次更新了哪些内容？"></textarea>
+      <p class="works-hint">将当前草稿保存为不可变快照，成功后再切换访问版本。</p><button class="works-button" type="submit">发布当前草稿</button>
+    </form>
+    <% if @work.is_published %><form method="post" action="/my/works/<%= @work.username %>/unpublish" class="works-inline-form" data-confirm="撤回后作品和资源将不可访问，草稿与历史版本保留。继续吗？"><%== csrf_token_input_html %><button class="works-button danger" type="submit">撤回发布</button></form><% end %>
+    <h3>历史版本</h3>
+    <% if @versions.empty? %><p class="works-hint">尚未发布版本。</p><% end %>
+    <ul class="works-versions"><% @versions.each do |version| %><li><div><strong>v<%= version.number %></strong><% if version.id == @work.published_work_version_id %> <span class="works-badge">当前版本</span><% end %><p><%= version.note.empty? ? '未填写版本说明' : version.note %></p><small><%= version.created_at.strftime('%Y-%m-%d %H:%M UTC') %> · <%= version.size %> 字节</small></div><% if version.id != @work.published_work_version_id || !@work.is_published %><form method="post" action="/my/works/<%= @work.username %>/rollback" data-confirm="恢复这个发布版本？草稿不会改变。"><%== csrf_token_input_html %><input type="hidden" name="version" value="<%= version.number %>"><button class="works-button secondary small">恢复发布</button></form><% end %></li><% end %></ul>
+  </section>
+  <section class="works-panel" id="grants">
+    <h2>指定查看用户</h2><p class="works-hint">只授予查看权限，不授予编辑权。设置为“指定用户”后，名单中的账号可访问。</p>
+    <form class="works-search compact" method="post" action="/my/works/<%= @work.username %>/grants"><%== csrf_token_input_html %><label class="sr-only" for="grant-username">用户名称</label><input id="grant-username" name="username" required placeholder="输入本站账号名称"><button class="works-button">添加</button></form>
+    <ul class="works-files"><% @grants.each do |grant| %><li><span><%= Site[id: grant.viewer_id]&.username %></span><form method="post" action="/my/works/<%= @work.username %>/grants/revoke"><%== csrf_token_input_html %><input type="hidden" name="grant_id" value="<%= grant.id %>"><button class="works-text-button">移除</button></form></li><% end %></ul>
+  </section>
+</div>

@@ -1,0 +1,12 @@
+<section class="works-heading"><div><p class="works-eyebrow">YOUR WORKSPACE</p><h1>我的作品</h1><p>编辑草稿不会改变已发布版本。准备好后，再发布新版本。</p></div><a class="works-button" href="/my/works/new">＋ 创建作品</a></section>
+<nav class="works-tabs" aria-label="作品状态">
+  <% {'all'=>'全部作品', 'draft'=>'草稿', 'published'=>'已发布', 'offline'=>'已下线'}.each do |state, label| %>
+    <a href="/my/works?status=<%= state %>" class="<%= @status == state ? 'active' : '' %>"><%= label %></a>
+  <% end %>
+</nav>
+<% if @works.empty? %>
+  <div class="works-empty"><h3>这里还没有作品</h3><p>创建作品后，上传 HTML、CSS、JS 或在线编辑首页。</p><a class="works-button" href="/my/works/new">创建第一个作品</a></div>
+<% else %>
+  <div class="works-grid"><% @works.each do |work| %><%== erb :'works/card', layout: false, locals: {work: work, manage: true} %><% end %></div>
+  <div class="works-pagination"><%== will_paginate @works %></div>
+<% end %>

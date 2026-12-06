@@ -30,3 +30,5 @@ ext/black_box.rb
 files/trumpplan.txt
 public/sitemap
 vendor
+storage/
+local-demo/*.png

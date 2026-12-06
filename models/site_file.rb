@@ -59,6 +59,11 @@ class SiteFile < Sequel::Model
   end
 
   def rename(new_path)
+    return WorkPublication.lock(site) { rename_unlocked(new_path) } if site.work?
+    rename_unlocked(new_path)
+  end
+
+  def rename_unlocked(new_path)
     current_path = self.path
     new_path = site.scrubbed_path new_path
 
